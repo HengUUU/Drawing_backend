@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, Text, BigInteger, Float, DateTime
+from sqlalchemy import Column, Integer, Text, BigInteger, Float, DateTime, Boolean
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.sql import func
 from sqlalchemy.orm import declarative_base
@@ -10,7 +10,7 @@ class StrokeData(Base):
 
     id = Column(BigInteger, primary_key=True, index=True)
 
-    label = Column(Text, nullable=False)
+    label = Column(Integer, nullable=False)
 
     coordinates = Column(JSONB, nullable=False, default=list)
 

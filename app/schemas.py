@@ -4,7 +4,7 @@ from datetime import datetime
 
 
 class StrokeDataCreate(BaseModel):
-    label: str
+    label: int
     status: int
     coordinates: List[Any]
     draw_time: Optional[float] = None
@@ -12,7 +12,7 @@ class StrokeDataCreate(BaseModel):
 
 class StrokeDataResponse(BaseModel):
     id: int
-    label: str
+    label: int
     status: int
     coordinates: List[Any]
     draw_time: Optional[float]

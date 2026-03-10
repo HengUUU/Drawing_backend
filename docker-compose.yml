@@ -1,6 +1,20 @@
-version: "3.9"
-
 services:
+  db:
+    image: postgres:15
+    container_name: stroke_db
+    environment:
+      POSTGRES_DB: stroke_db
+      POSTGRES_USER: stroke_user
+      POSTGRES_PASSWORD: stroke_password
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U stroke_user -d stroke_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
   backend:
     build: .
@@ -11,3 +25,9 @@ services:
       - .:/app
     env_file:
       - .env
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  postgres_data:

@@ -76,18 +76,22 @@ Content-Type: application/json
 
 ```
 
+**Query Parameters**:
+- `force` (bool, optional, default=false): If true, deletes all existing data and reinitializes fresh
+
 **Success Response** (200 OK) - Tasks not yet created:
 ```json
 {
   "message": "3000 tasks initialized successfully",
-  "total_tasks": 3000
+  "total_tasks": 3000,
+  "success": true
 }
 ```
 
 **Error Response** (409 Conflict) - Tasks already exist:
 ```json
 {
-  "detail": "Tasks already initialized (3000 exist)"
+  "detail": "Tasks already initialized (6000 exist). Use ?force=true to reset and reinitialize."
 }
 ```
 
@@ -98,7 +102,16 @@ Content-Type: application/json
 }
 ```
 
-**When to use**: First time before data collection. Skip if already called.
+**When to use**: 
+- First time before data collection. 
+- Skip if already called.
+- Use `?force=true` if you need to reset everything and start fresh.
+
+**How force=true works**:
+- Deletes ALL stroke data (drawings)
+- Deletes ALL tasks
+- Creates fresh 3000 tasks
+- ⚠️ CAUTION: Irreversible - all data will be lost!
 
 ---
 
@@ -221,7 +234,98 @@ Content-Type: application/json
 
 ---
 
-### 6. **GET /stroke-data** - Retrieve All Submissions
+### 7. **POST /reset-database** - Reset Database (DELETE ALL DATA)
+**Purpose**: Completely clear the database - deletes all drawings and tasks.
+
+**⚠️ CAUTION**: This action cannot be undone!
+
+**Request**:
+```
+POST http://localhost:8000/reset-database?confirm=true
+Content-Type: application/json
+```
+
+**Query Parameters**:
+- `confirm` (bool, required): Must be True to actually execute the reset
+
+**Response without confirm** (200 OK):
+```json
+{
+  "status": "not_confirmed",
+  "message": "Use confirm=true to actually reset",
+  "will_delete_drawings": 125,
+  "will_delete_tasks": 6000
+}
+```
+
+**Response with confirm=true** (200 OK):
+```json
+{
+  "status": "success",
+  "message": "Database reset complete",
+  "drawings_deleted": 125,
+  "tasks_deleted": 6000
+}
+```
+
+**When to use**: 
+- To start fresh with a clean database
+- When tasks are misaligned or corrupted
+- To fix duplicate task initialization (e.g., 6000 tasks instead of 3000)
+
+**After reset**:
+- All data is permanently deleted
+- You must call `POST /init-tasks` again to create new tasks
+- Start fresh data collection
+
+---
+
+### 8. **GET /export-data** - Export All Drawings
+**Purpose**: Download all collected drawings in CSV or JSON format for analysis.
+
+**Request**:
+```
+GET http://localhost:8000/export-data?format=csv
+```
+
+**Query Parameters**:
+- `format` (string, required): "csv" or "json"
+
+**CSV Response** (200 OK):
+- Downloads file: `stroke_data_YYYYMMDD_HHMMSS.csv`
+- Contains columns: ID, Label, Condition, Condition_Name, Points_Count, Draw_Time_Sec, Stroke_Count, Coordinates_JSON, Created_At
+
+**JSON Response** (200 OK):
+- Downloads file: `stroke_data_YYYYMMDD_HHMMSS.json`
+- Structure:
+```json
+{
+  "total": 125,
+  "data": [
+    {
+      "id": 1,
+      "label": 527,
+      "status": 1,
+      "status_name": "Slight Overlap",
+      "coordinates": [[100,50], [102,52], ...],
+      "coordinates_count": 145,
+      "draw_time": 3.2,
+      "stroke_count": 145,
+      "created_at": "2026-03-10T15:30:45.123456"
+    },
+    ...
+  ]
+}
+```
+
+**When to use**: 
+- Export data for machine learning training
+- Backup your collected data
+- Share with team members
+- Analyze drawing patterns
+
+**When to use CSV**: Excel analysis, quick viewing
+**When to use JSON**: ML pipelines, full data structure preservation
 **Purpose**: View all saved drawings with pagination.
 
 **Request**:

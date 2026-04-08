@@ -38,13 +38,19 @@ services:
   frontend:
     build:
       context: ../Stroke_frontend
+      dockerfile: Dockerfile.dev
     container_name: stroke_frontend
     ports:
       - "3000:3000"
+    volumes:
+      - ../Stroke_frontend:/app
+      - /app/node_modules
     depends_on:
       - backend
     environment:
-      - VITE_API_URL=http://localhost:8000
+      - VITE_API_URL=http://backend:8000
+      - CHOKIDAR_USEPOLLING=true
+    command: npm run dev
     restart: unless-stopped
 
 volumes:

@@ -22,6 +22,7 @@ class StrokeData(Base):
 
     stroke_count = Column(Integer, default=0)
     
+    image_path = Column(Text, nullable=True)
     
 class DrawingTask(Base):
     __tablename__ = "drawing_tasks"

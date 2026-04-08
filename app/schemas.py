@@ -17,6 +17,7 @@ class StrokeDataResponse(BaseModel):
     coordinates: List[Any]
     draw_time: Optional[float]
     stroke_count: int
+    image_path: Optional[str] = None
     created_at: datetime
 
     class Config:

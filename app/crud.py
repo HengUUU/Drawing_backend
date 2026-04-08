@@ -2,16 +2,15 @@ from sqlalchemy.orm import Session
 from app import models, schemas
 
 
-def create_stroke_data(db: Session, stroke: schemas.StrokeDataCreate):
+def create_stroke_data(db: Session, label: int, status: int, coordinates: list, draw_time: float, stroke_count: int, image_path: str):
     
-    stroke_count = len(stroke.coordinates)
-
     db_stroke = models.StrokeData(
-        label=stroke.label,
-        status=stroke.status,
-        coordinates=stroke.coordinates,
-        draw_time=stroke.draw_time,
-        stroke_count=stroke_count
+        label=label,
+        status=status,
+        coordinates=coordinates,
+        draw_time=draw_time,
+        stroke_count=stroke_count,
+        image_path=image_path
     )
 
     db.add(db_stroke)

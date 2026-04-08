@@ -1,6 +1,7 @@
-from fastapi import FastAPI, Depends, HTTPException
+from fastapi import FastAPI, Depends, HTTPException, Form, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from typing import List
 from app.database import engine, get_db
 from sqlalchemy import text
@@ -10,9 +11,16 @@ import random
 import csv
 import json
 import io
+import os
+import shutil
+import uuid
 from datetime import datetime
 
 app = FastAPI(title="Stroke Dataset Collection API", version="1.0.0")
+
+# Mount static files
+os.makedirs("app/uploads/drawings", exist_ok=True)
+app.mount("/uploads", StaticFiles(directory="app/uploads"), name="uploads")
 
 # Enable CORS for frontend
 app.add_middleware(
@@ -47,34 +55,54 @@ def test_db():
     
     
 @app.post("/stroke-data", response_model=schemas.StrokeDataResponse)
-def create_stroke(stroke: schemas.StrokeDataCreate, db: Session = Depends(get_db)):
-    """Submit a completed drawing.
-    
-    Body parameters:
-    - label: Number drawn (100-999)
-    - status: Condition (0=clean, 1=slight_overlap, 2=strong_overlap)
-    - coordinates: Array of points [[x1,y1], [x2,y2], ...]
-    - draw_time: Time in seconds (optional)
-    
-    Returns 404 if task doesn't exist.
-    Returns 409 if task already completed.
-    Automatically marks task as completed on success.
-    """
+def create_stroke(
+    label: int = Form(...),
+    status: int = Form(...),
+    coordinates_str: str = Form(...),
+    draw_time: float = Form(0.0),
+    stroke_count: int = Form(0),
+    image: UploadFile = File(...),
+    db: Session = Depends(get_db)
+):
+    """Submit a completed drawing."""
     try:
         # Verify task exists
         task = db.query(models.DrawingTask).filter(
-            models.DrawingTask.label == stroke.label,
-            models.DrawingTask.status == stroke.status
+            models.DrawingTask.label == label,
+            models.DrawingTask.status == status
         ).first()
         
         if not task:
-            raise HTTPException(status_code=404, detail=f"Task not found for label={stroke.label}, status={stroke.status}")
+            raise HTTPException(status_code=404, detail=f"Task not found for label={label}, status={status}")
         
         if task.completed:
-            raise HTTPException(status_code=409, detail=f"Task already completed for label={stroke.label}, status={stroke.status}")
+            raise HTTPException(status_code=409, detail=f"Task already completed for label={label}, status={status}")
+        
+        # parse coords
+        coordinates = json.loads(coordinates_str)
+        
+        # Save image
+        upload_dir = "app/uploads/drawings"
+        os.makedirs(upload_dir, exist_ok=True)
+        file_extension = image.filename.split('.')[-1] if image.filename and '.' in image.filename else 'png'
+        filename = f"{uuid.uuid4()}.{file_extension}"
+        file_path = os.path.join(upload_dir, filename)
+        
+        with open(file_path, "wb") as buffer:
+            shutil.copyfileobj(image.file, buffer)
+            
+        relative_path = f"/uploads/drawings/{filename}"
         
         # Save stroke data
-        db_stroke = crud.create_stroke_data(db=db, stroke=stroke)
+        db_stroke = crud.create_stroke_data(
+            db=db, 
+            label=label, 
+            status=status, 
+            coordinates=coordinates, 
+            draw_time=draw_time, 
+            stroke_count=stroke_count, 
+            image_path=relative_path
+        )
         
         # Mark task as completed
         task.completed = True
@@ -104,7 +132,9 @@ def get_drawing_task(db: Session = Depends(get_db)):
     
     Returns 404 when all 3000 tasks are completed.
     """
-    task = db.query(models.DrawingTask).filter(models.DrawingTask.completed == False).first()
+    task = db.query(models.DrawingTask).filter(
+        models.DrawingTask.completed == False
+    ).order_by(models.DrawingTask.id.asc()).first()
     if not task:
         raise HTTPException(status_code=404, detail="All 3000 tasks have been completed!")
     
@@ -142,6 +172,8 @@ def init_tasks(db: Session = Depends(get_db), force: bool = False):
             db.query(models.DrawingTask).delete()
             db.commit()
             existing_count = 0
+            if os.path.exists("app/uploads/drawings"):
+                shutil.rmtree("app/uploads/drawings")
         
         if existing_count > 0:
             raise HTTPException(
@@ -198,6 +230,9 @@ def reset_database(db: Session = Depends(get_db), confirm: bool = False):
         drawings_deleted = db.query(models.StrokeData).delete()
         tasks_deleted = db.query(models.DrawingTask).delete()
         db.commit()
+        
+        if os.path.exists("app/uploads/drawings"):
+            shutil.rmtree("app/uploads/drawings")
         
         return {
             "status": "success",
@@ -263,6 +298,7 @@ def get_collected_data(skip: int = 0, limit: int = 50, db: Session = Depends(get
                 "coordinates_count": len(drawing.coordinates) if drawing.coordinates else 0,
                 "draw_time": drawing.draw_time,
                 "stroke_count": drawing.stroke_count,
+                "image_path": drawing.image_path,
                 "created_at": drawing.created_at.isoformat() if drawing.created_at else None
             })
         
@@ -297,6 +333,7 @@ def get_drawing_detail(drawing_id: int, db: Session = Depends(get_db)):
             "coordinates_count": len(drawing.coordinates) if drawing.coordinates else 0,
             "draw_time": drawing.draw_time,
             "stroke_count": drawing.stroke_count,
+            "image_path": drawing.image_path,
             "created_at": drawing.created_at.isoformat() if drawing.created_at else None
         }
     except HTTPException:
@@ -316,9 +353,27 @@ def delete_drawing(drawing_id: int, db: Session = Depends(get_db)):
         if not drawing:
             raise HTTPException(status_code=404, detail=f"Drawing with id {drawing_id} not found")
         
+        # Mark corresponding task as incomplete so the stats update correctly
+        task = db.query(models.DrawingTask).filter(
+            models.DrawingTask.label == drawing.label,
+            models.DrawingTask.status == drawing.status
+        ).first()
+        
+        if task:
+            task.completed = False
+        
         # Delete the drawing
+        image_path = drawing.image_path
         db.delete(drawing)
         db.commit()
+        
+        if image_path:
+            full_path = os.path.join("app", image_path.lstrip("/"))
+            if os.path.exists(full_path):
+                try:
+                    os.remove(full_path)
+                except Exception as e:
+                    print(f"Warning: Failed to delete image file {full_path}: {e}")
         
         return {
             "success": True,
@@ -364,6 +419,7 @@ def export_data(format: str = "csv", db: Session = Depends(get_db)):
                     "coordinates_count": len(drawing.coordinates) if drawing.coordinates else 0,
                     "draw_time": drawing.draw_time,
                     "stroke_count": drawing.stroke_count,
+                    "image_path": drawing.image_path,
                     "created_at": drawing.created_at.isoformat() if drawing.created_at else None
                 })
             
@@ -386,7 +442,7 @@ def export_data(format: str = "csv", db: Session = Depends(get_db)):
             writer.writerow([
                 "ID", "Label", "Condition", "Condition_Name", 
                 "Points_Count", "Draw_Time_Sec", "Stroke_Count", 
-                "Coordinates_JSON", "Created_At"
+                "Coordinates_JSON", "Image_Path", "Created_At"
             ])
             
             # Write data rows
@@ -401,6 +457,7 @@ def export_data(format: str = "csv", db: Session = Depends(get_db)):
                     round(drawing.draw_time, 2) if drawing.draw_time else 0,
                     drawing.stroke_count,
                     coords_json,
+                    drawing.image_path if drawing.image_path else "",
                     drawing.created_at.isoformat() if drawing.created_at else ""
                 ])
             
